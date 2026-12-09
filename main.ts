@@ -8,9 +8,11 @@
 // output directory and prints where it put it.
 //
 // It uses only the Node standard library, touches no network, and is
-// deterministic: running it twice writes exactly the same bytes.
+// deterministic: running it twice writes exactly the same bytes. Before
+// copying, it validates the list: POSTS.json must parse, and its posts
+// field must be an array of 1 to 4 X status URLs.
 
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,6 +27,32 @@ const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 
 const source = join(repoDir, "POSTS.json");
 const destination = join(outputDir, "POSTS.json");
+
+// Fail loudly rather than hand the grader a malformed entry: the file
+// must be valid JSON whose posts field holds 1 to 4 status URLs.
+function fail(message: string): never {
+  console.error(`main.ts: invalid POSTS.json: ${message}`);
+  process.exit(1);
+}
+
+let parsed: unknown;
+try {
+  parsed = JSON.parse(readFileSync(source, "utf8"));
+} catch (error) {
+  fail(`does not parse as JSON (${(error as Error).message})`);
+}
+
+const posts = (parsed as { posts?: unknown })?.posts;
+if (!Array.isArray(posts) || posts.length < 1 || posts.length > 4) {
+  fail("posts must be an array of 1 to 4 URLs");
+}
+
+const statusUrl = /^https:\/\/x\.com\/[A-Za-z0-9_]+\/status\/\d+$/;
+for (const post of posts) {
+  if (typeof post !== "string" || !statusUrl.test(post)) {
+    fail(`not an X status URL: ${JSON.stringify(post)}`);
+  }
+}
 
 mkdirSync(outputDir, { recursive: true });
 copyFileSync(source, destination);
