@@ -10,7 +10,9 @@
 // It uses only the Node standard library, touches no network, and is
 // deterministic: running it twice writes exactly the same bytes. Before
 // copying, it validates the list: POSTS.json must parse, and its posts
-// field must be an array of 1 to 4 X status URLs.
+// field must be an array of 1 to 4 X status URLs, all from the same
+// handle and with no duplicates. Any violation throws an Error and
+// nothing is copied.
 
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -29,10 +31,10 @@ const source = join(repoDir, "POSTS.json");
 const destination = join(outputDir, "POSTS.json");
 
 // Fail loudly rather than hand the grader a malformed entry: the file
-// must be valid JSON whose posts field holds 1 to 4 status URLs.
+// must be valid JSON whose posts field holds 1 to 4 status URLs, all
+// from the same handle and with no duplicates.
 function fail(message: string): never {
-  console.error(`main.ts: invalid POSTS.json: ${message}`);
-  process.exit(1);
+  throw new Error(`invalid POSTS.json: ${message}`);
 }
 
 let parsed: unknown;
@@ -47,10 +49,28 @@ if (!Array.isArray(posts) || posts.length < 1 || posts.length > 4) {
   fail("posts must be an array of 1 to 4 URLs");
 }
 
-const statusUrl = /^https:\/\/x\.com\/[A-Za-z0-9_]+\/status\/\d+$/;
+const statusUrl = /^https:\/\/x\.com\/([A-Za-z0-9_]+)\/status\/\d+$/;
+const seen = new Set<string>();
+let handle: string | undefined;
 for (const post of posts) {
-  if (typeof post !== "string" || !statusUrl.test(post)) {
-    fail(`not an X status URL: ${JSON.stringify(post)}`);
+  const match = typeof post === "string" ? statusUrl.exec(post) : null;
+  if (!match) {
+    fail(
+      `not an X status URL (expected https://x.com/<handle>/status/<numeric id>): ${JSON.stringify(post)}`,
+    );
+  }
+  if (seen.has(post)) {
+    fail(`duplicate URL: ${post}`);
+  }
+  seen.add(post);
+  // X handles are case-insensitive, so compare lowercased.
+  const postHandle = match[1].toLowerCase();
+  if (handle === undefined) {
+    handle = postHandle;
+  } else if (postHandle !== handle) {
+    fail(
+      `all posts must be from the same handle; found @${handle} and @${postHandle}`,
+    );
   }
 }
 
